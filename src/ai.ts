@@ -10,22 +10,24 @@ export interface AiBinding { run(model: string, input: any): Promise<any> }
 export const AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 // Per-stock notes: Qwen3-30B-A3B used ~7 neurons per note against ~56 for Llama 3.3 in a side-by-side test
 // (2026-10-15) with comparable Japanese; piloted on the crypto site first. The market brief stays on AI_MODEL.
-export const NOTE_MODEL = "@cf/qwen/qwen3-30b-a3b-fp8";
+// Qwen3-30B-A3B was deprecated by Workers AI on 2026-11-20 (every call failed with 5028 and fell back to AI_MODEL).
+// Gemma 4 26B-A4B with thinking switched off wrote comparable Japanese notes at ~11 neurons each against ~49 for
+// Llama 3.3 in a side-by-side test (2026-11-21); with thinking on it spends max_tokens reasoning and returns nothing.
+export const NOTE_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+const NO_THINK = { chat_template_kwargs: { enable_thinking: false } };
 const MAX_STOCK_NOTES = 8;
 
 const pct = (v: number | null | undefined, d = 1) => (v == null ? "n/a" : `${v > 0 ? "+" : ""}${v.toFixed(d)}%`);
 const short = shortNameOf;
 
 async function chat(ai: AiBinding, system: string, user: string, maxTokens: number, model = AI_MODEL): Promise<string> {
-  // Qwen3 thinks aloud unless told not to; a <think> block that still comes back is removed
-  const qwen = model.includes("qwen3");
-  const content = qwen ? `${user}\n銘柄名・社名は与えられた表記のまま書き、翻訳しないこと。\n/no_think` : user;
+  const content = model === NOTE_MODEL ? `${user}\n銘柄名・社名は与えられた表記のまま書き、翻訳しないこと。` : user;
   // Up to two attempts; the one whose percentages all come from the prompt wins, and a sentence that still carries an invented
   // percentage / bp is dropped (src/core/ai-guard.ts).
   let best: { text: string; bad: number } | null = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0) noteRetry();
-    const r = await ai.run(model, { messages: [{ role: "system", content: system }, { role: "user", content }], max_tokens: maxTokens, temperature: 0.3 });
+    const r = await ai.run(model, { messages: [{ role: "system", content: system }, { role: "user", content }], max_tokens: maxTokens, temperature: 0.3, ...(model === NOTE_MODEL ? NO_THINK : {}) });
     const raw = typeof r === "string" ? r : r?.response ?? r?.result?.response ?? r?.choices?.[0]?.message?.content ?? "";
     const text = String(raw).replace(/<think>[\s\S]*?<\/think>/g, "").trim();
     const bad = unsupportedFigures(text, user).length;
