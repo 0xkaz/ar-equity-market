@@ -200,8 +200,9 @@ export async function runRefresh(env: Env, opts: { limit?: number; force?: boole
     if (ok.some((o) => o.preClose)) (result as any).preClose = ok.filter((o) => o.preClose).length; // fetched before today's close: not counted as fresh
   }
 
-  // 3) Remaining stale count; build snapshot when the universe is fresh.
-  const rem = await db.prepare("SELECT COUNT(*) AS c FROM tickers WHERE active = 1 AND (last_fetched_at IS NULL OR last_fetched_at < ?1)").bind(cutoff).first<{ c: number }>();
+  // 3) Remaining stale count; build snapshot when the universe is fresh. A ticker Yahoo answers 404 for (delisted or renamed,
+  // still in the universe source) is retried hourly but does not hold the snapshot back (ksa 9513.SR froze the site on 2026-12-03).
+  const rem = await db.prepare("SELECT COUNT(*) AS c FROM tickers WHERE active = 1 AND (last_fetched_at IS NULL OR last_fetched_at < ?1) AND (fetch_error IS NULL OR fetch_error NOT LIKE '%HTTP 404%')").bind(cutoff).first<{ c: number }>();
   result.remainingStale = rem?.c ?? 0;
   if (result.remainingStale === 0) {
     const snap = await rebuildSnapshot(db);
